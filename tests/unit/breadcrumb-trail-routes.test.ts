@@ -125,10 +125,10 @@ test("the four dead links of the review are gone, and real pages stay links", ()
     "/dashboard/providers",
     "/dashboard/providers/chatgpt",
     "/dashboard/api-manager",
-    // Fork: the API key details page lives at `api-manager/[id]`.
-    "/dashboard/api-manager/key-1",
     // A static folder next to the dynamic `api-manager/[id]`.
     "/dashboard/api-manager/routing",
+    // `api-manager/[id]` has its own page: the key details view (#14863).
+    "/dashboard/api-manager/key-1",
     "/dashboard/plugins",
     "/dashboard/settings",
     "/dashboard/resilience/connections",
