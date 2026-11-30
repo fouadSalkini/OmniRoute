@@ -5,6 +5,7 @@ import { qoderSupportsCallerTools } from "@omniroute/open-sse/services/qoderCapa
 import { isCodexFreePlan } from "@omniroute/open-sse/executors/codex/tools.ts";
 import { randomUUID } from "crypto";
 import { getProviderSearchPool } from "@omniroute/open-sse/services/providerConnectionPool.ts";
+import { getActiveAntigravityVerificationCooldown } from "@omniroute/open-sse/services/antigravityVerification.ts";
 import { hydrateConnectionProviderSpecificData } from "./compatibleNodeBaseUrl.ts"; // #13452
 import { extractGoogApiKeyHeader } from "./googApiKeyAuth.ts";
 import {
@@ -149,6 +150,7 @@ import {
 import { syncHealthFromDB, type KeyHealth } from "@omniroute/open-sse/services/apiKeyRotator.ts";
 import {
   classifyProviderError,
+  isAntigravityAccountVerificationRequired,
   PROVIDER_ERROR_TYPES,
 } from "@omniroute/open-sse/services/errorClassifier.ts";
 import { resolveTerminalConnectionStatus, isPassiveCodex } from "./authTerminalStatus.ts";
@@ -294,8 +296,8 @@ interface QuotaCacheView {
 function normalizeStatus(value: string | null): string {
   return (value || "").trim().toLowerCase();
 }
-function isTerminalConnectionStatus(connection: ProviderConnectionView): boolean {
-  const status = normalizeStatus(connection.testStatus);
+function isTerminalConnectionStatus(connection: { testStatus?: string | null }): boolean {
+  const status = normalizeStatus(connection.testStatus ?? null);
   return status === "credits_exhausted" || status === "banned" || status === "expired";
 }
 
@@ -1192,7 +1194,15 @@ export async function getProviderCredentials(
           provider,
           requestedModel,
           excludedConnectionIds,
-          isTerminalConnectionStatus,
+          isTerminalConnectionStatus: (connection) =>
+            isTerminalConnectionStatus(connection) ||
+            (isAntigravityQuotaProvider(provider) &&
+              Boolean(
+                getActiveAntigravityVerificationCooldown({
+                  provider,
+                  providerSpecificData: connection.providerSpecificData,
+                })
+              )),
           isCodexScopeUnavailable,
           isQuotaPolicyBlocked: (c) =>
             !bypassQuotaPolicy &&
@@ -1453,6 +1463,10 @@ export async function getProviderCredentials(
         return false;
       }
       if (!allowSuppressedConnections && explicitProbeKind !== "probe") {
+        if (getActiveAntigravityVerificationCooldown(c)) {
+          connectionFilterStatus.set(c.id, "verificationRequired");
+          return false;
+        }
         if (!allowRateLimitedConnections && isAccountUnavailable(c.rateLimitedUntil)) {
           connectionFilterStatus.set(c.id, "rateLimited");
           return false;
@@ -1523,6 +1537,8 @@ export async function getProviderCredentials(
           "AUTH",
           `  → ${c.id?.slice(0, 8)} | ${excluded ? "excluded" : ""} ${rateLimited ? `rateLimited until ${c.rateLimitedUntil}` : ""}${allowSuppressedConnections && rateLimited ? " (retained for combo live test)" : ""}`
         );
+      } else if (status === "verificationRequired") {
+        log.debug("AUTH", `  → ${c.id?.slice(0, 8)} | account verification required`);
       } else if (modelExcluded) {
         log.debug(
           "AUTH",
@@ -1563,7 +1579,11 @@ export async function getProviderCredentials(
       // Only plan-eligible accounts may contribute to this model's retry/cooldown hint.
       const planEligible = filterCodexPlanEligible(provider, connections, requestedModel);
       const cooldownStates: CooldownInspectionState[] = planEligible.map((connection) => {
-        const connectionCooldownMs = parseFutureDateMs(connection.rateLimitedUntil);
+        const connectionCooldownMs =
+          Math.max(
+            parseFutureDateMs(connection.rateLimitedUntil) ?? 0,
+            parseFutureDateMs(getActiveAntigravityVerificationCooldown(connection)) ?? 0
+          ) || null;
         const codexScopeCooldownMs =
           provider === "codex" &&
           !(
@@ -2713,6 +2733,24 @@ export async function markAccountUnavailable(
         "AUTH",
         `${connectionId.slice(0, 8)} terminal status=${conn.testStatus}, skipping cooldown overwrite`
       );
+      return { shouldFallback: true, cooldownMs: 0 };
+    }
+
+    if (
+      status === 403 &&
+      isAntigravityAccountVerificationRequired(provider, options.upstreamErrorBody, errorText)
+    ) {
+      const { handleProjectRouteFailure } =
+        await import("@omniroute/open-sse/handlers/chatCore/projectRouteFailure.ts");
+      await handleProjectRouteFailure({
+        provider,
+        connectionId,
+        statusCode: status,
+        persistentMessage: "Antigravity account verification required",
+        message: errorText,
+        upstreamErrorBody: options.upstreamErrorBody,
+        targetModel: model ?? "",
+      });
       return { shouldFallback: true, cooldownMs: 0 };
     }
 
