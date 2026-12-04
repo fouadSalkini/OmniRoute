@@ -690,7 +690,12 @@ export function translateRequest(
           const videoSensitive = options?.videoTranscriptSensitive === true;
           const agySessionKey = options?.antigravitySessionKey || null;
           const translationCredentials =
-            hasNs || hasPreCompression || hasCopilot || hasProvider || videoSensitive || agySessionKey
+            hasNs ||
+            hasPreCompression ||
+            hasCopilot ||
+            hasProvider ||
+            videoSensitive ||
+            agySessionKey
               ? {
                   ...(credentials && typeof credentials === "object" ? credentials : {}),
                   ...(agySessionKey ? { _antigravitySessionKey: agySessionKey } : {}),
