@@ -1,12 +1,13 @@
+import { isDigitalOceanPausedKey } from "../utils/digitaloceanError.ts";
 import {
   ACCOUNT_DEACTIVATED_SIGNALS,
   CREDITS_EXHAUSTED_SIGNALS,
   isAccountDeactivated,
-  isCreditsExhausted,
   isDailyQuotaExhausted,
   isOAuthInvalidToken,
 } from "./accountFallback.ts";
-import { isSubscriptionQuotaText } from "./quotaTextCooldowns.ts";
+import { isSubscriptionQuotaForStatus } from "./quotaTextCooldowns.ts";
+import { isCreditsExhaustedForStatus } from "./accountFallback/creditsExhaustedForStatus.ts";
 import { isProviderSafetyRefusalBody } from "../utils/providerSafety.ts";
 import { isModelScopedAccessDenial } from "./accountFallback/modelScopedAccessDenial.ts";
 import { getProviderCategory, getRegistryEntry } from "../config/providerRegistry.ts";
@@ -196,7 +197,8 @@ export function isAntigravityAccountVerificationRequired(
   if (!isAntigravityQuotaProvider(provider)) return false;
   const text = `${responseBodyToString(body)}\n${message}`;
   return (
-    (/\bvalidation_required\b/i.test(text) || isAccountVerificationRequired(text)) &&
+    (/\b(?:validation_required|restricted_age)\b/i.test(text) ||
+      isAccountVerificationRequired(text)) &&
     !isAccountDeactivated(text)
   );
 }
@@ -406,10 +408,11 @@ function responseBodyToString(responseBody: unknown): string {
 }
 
 // A provider can return 404 for request-scoped resources (Files API ids,
-// response items, uploads, etc.). These failures describe the request payload,
-// not provider/model health. Keep every expression bounded to avoid ReDoS on
-// upstream-controlled error bodies.
-const RESOURCE_NOT_FOUND_PATTERNS = [
+// response items, uploads, etc.) or request capabilities / routing preferences
+// (e.g. OpenRouter "No endpoints found that support image input", "No allowed providers").
+// These failures describe the request payload or constraints, not provider/model health.
+// Keep every expression bounded to avoid ReDoS on upstream-controlled error bodies.
+export const RESOURCE_NOT_FOUND_PATTERNS = [
   /\bfiles?\b[^\n]{0,160}\b(?:not found|does not exist)\b/i,
   /\b(?:not found|does not exist)\b[^\n]{0,160}\bfiles?\b/i,
   /\b(?:input[_ -]?file|file[_ -]?id|item|response|vector[_ -]?store|upload)\b[^\n]{0,160}\b(?:not found|does not exist)\b/i,
@@ -417,8 +420,19 @@ const RESOURCE_NOT_FOUND_PATTERNS = [
   /\bfile-[a-z0-9_-]+\b[^\n]{0,160}\b(?:not found|does not exist)\b/i,
 ];
 
+// OpenRouter privacy settings belong to the account, so this 404 says nothing about
+// another account serving the same request (#19686).
+const ACCOUNT_DATA_POLICY_NOT_FOUND_PATTERN =
+  /\bno endpoints found\b[^\n]{0,160}\bmatching your data policy\b/i;
+
+export const CAPABILITY_OR_PREFERENCE_NOT_FOUND_PATTERNS = [
+  /\bno endpoints found that support\b/i,
+  /\bno allowed providers\b/i,
+  ACCOUNT_DATA_POLICY_NOT_FOUND_PATTERN,
+];
+
 /**
- * Whether an upstream error identifies a missing request-scoped resource.
+ * Whether an upstream error identifies a missing request-scoped resource or capability mismatch.
  *
  * Resource signals intentionally take precedence over an outer
  * `code: "model_not_found"` because compatibility layers may synthesize that
@@ -426,7 +440,20 @@ const RESOURCE_NOT_FOUND_PATTERNS = [
  */
 export function isResourceNotFoundResponse(responseBody: unknown): boolean {
   const body = responseBodyToString(responseBody);
-  return RESOURCE_NOT_FOUND_PATTERNS.some((pattern) => pattern.test(body));
+  return (
+    RESOURCE_NOT_FOUND_PATTERNS.some((pattern) => pattern.test(body)) ||
+    CAPABILITY_OR_PREFERENCE_NOT_FOUND_PATTERNS.some((pattern) => pattern.test(body))
+  );
+}
+
+export function isRequestCapabilityNotFoundResponse(responseBody: unknown): boolean {
+  const body = responseBodyToString(responseBody);
+  return CAPABILITY_OR_PREFERENCE_NOT_FOUND_PATTERNS.some((pattern) => pattern.test(body));
+}
+
+/** Whether a 404 is an account's data-policy refusal, which another account may not share. */
+export function isAccountDataPolicyNotFoundResponse(responseBody: unknown): boolean {
+  return ACCOUNT_DATA_POLICY_NOT_FOUND_PATTERN.test(responseBodyToString(responseBody));
 }
 
 function shouldPreserveQuotaSignalsFor429(provider?: string | null): boolean {
@@ -441,10 +468,11 @@ export function classifyProviderError(
   upstreamErrorBody?: unknown
 ): ProviderErrorType | null {
   const bodyStr = responseBodyToString(responseBody);
-  const creditsExhausted = isCreditsExhausted(bodyStr);
+  const creditsExhausted = isCreditsExhaustedForStatus(statusCode, provider, bodyStr);
   // Claude's native weekly 429 wording is provider-scoped; omitting provider
-  // silently classified the long-window quota as a short RPM rate limit.
-  const subscriptionQuotaExhausted = isSubscriptionQuotaText(bodyStr.toLowerCase(), provider);
+  // silently classified the long-window quota as a short RPM rate limit. On 400 the
+  // phrase needs a structured code (same contract as the credit signal above).
+  const subscriptionQuotaExhausted = isSubscriptionQuotaForStatus(statusCode, provider, bodyStr);
   const accountDeactivated = isAccountDeactivated(bodyStr);
   const oauthInvalid = isOAuthInvalidToken(bodyStr);
   const preserveQuota429 = shouldPreserveQuotaSignalsFor429(provider);
@@ -482,14 +510,15 @@ export function classifyProviderError(
   // retry/backoff loop keeps hammering the dead endpoint until the upstream
   // rate-limits it (404 + 429 storm). Classify as MODEL_NOT_FOUND so the model
   // gets locked via the cooldown layer and retries stop. Request-scoped
-  // resource errors are excluded because retrying another account/model cannot
-  // make an unknown file/item id valid. (#6827)
+  // resource errors and capability/preference mismatches are excluded because
+  // retrying another account/model cannot make an unknown file/item id valid,
+  // and request capability mismatches must not lock the model for other callers. (#6827, #19686)
   if (statusCode === 404) {
     if (isResourceNotFoundResponse(responseBody)) return null;
     return PROVIDER_ERROR_TYPES.MODEL_NOT_FOUND;
   }
 
-  if (isModelScopedAccessDenial(provider, statusCode, responseBody)) {
+  if (isModelScopedAccessDenial(provider, statusCode, responseBody, null, upstreamErrorBody)) {
     return PROVIDER_ERROR_TYPES.MODEL_NOT_FOUND;
   }
 
@@ -512,6 +541,9 @@ export function classifyProviderError(
       : PROVIDER_ERROR_TYPES.UNAUTHORIZED;
   }
 
+  if (isDigitalOceanPausedKey(provider, statusCode, bodyStr)) {
+    return PROVIDER_ERROR_TYPES.UNAUTHORIZED;
+  }
   if (statusCode === 402) return PROVIDER_ERROR_TYPES.QUOTA_EXHAUSTED;
 
   // Google regional-availability refusal (400 FAILED_PRECONDITION "... location
@@ -663,7 +695,9 @@ export function classifyProviderError(
     }
     return PROVIDER_ERROR_TYPES.FORBIDDEN;
   }
-  if (statusCode >= 500) return PROVIDER_ERROR_TYPES.SERVER_ERROR;
+  if (statusCode >= 500 || (provider === "digitalocean" && statusCode === 424)) {
+    return PROVIDER_ERROR_TYPES.SERVER_ERROR;
+  }
 
   // Antigravity BYOP fast-fail (executor emits 422 with code
   // gcp_project_required when the Google account must Bring Its Own GCP

@@ -8,7 +8,12 @@
  * Override maps are nested by provider then model so provider/model pairs cannot
  * collide via delimiter composition.
  */
-import { listModelCapabilityOverrides } from "@/lib/db/modelCapabilityOverrides";
+import {
+  listModelCapabilityOverrides,
+  isBooleanKey,
+  type BooleanModelCapabilityOverrideKey,
+  type NestedBooleanOverrideMap,
+} from "@/lib/db/modelCapabilityOverrides";
 import { listInputModalities, type InputModalityMap } from "@/lib/db/models/inputModalities";
 import type { ReasoningEffortOverrideValue } from "@/shared/reasoning/reasoningEffortsOverride";
 import { listModelContextOverrides } from "@/lib/db/modelContextOverrides";
@@ -47,6 +52,7 @@ export interface ModelCapabilityResolutionSnapshot {
   readonly maxTokenOverrides: NestedOverrideMap;
   readonly maxInputTokenOverrides: NestedOverrideMap;
   readonly reasoningEffortsOverrides: NestedReasoningEffortsOverrideMap;
+  readonly booleanCapabilityOverrides?: NestedBooleanOverrideMap;
   readonly contextOverrides: NestedOverrideMap;
   readonly contextOverrideSources: NestedContextOverrideSourceMap;
   readonly customVisionOverrides: CustomModelVisionOverrideMap;
@@ -80,6 +86,26 @@ function setNestedOverride(
   byModel.set(modelId, value);
 }
 
+function setNestedBooleanOverride(
+  map: Map<string, Map<string, Map<BooleanModelCapabilityOverrideKey, boolean>>>,
+  provider: string,
+  modelId: string,
+  key: BooleanModelCapabilityOverrideKey,
+  value: boolean
+): void {
+  let byModel = map.get(provider);
+  if (!byModel) {
+    byModel = new Map();
+    map.set(provider, byModel);
+  }
+  let byKey = byModel.get(modelId);
+  if (!byKey) {
+    byKey = new Map();
+    byModel.set(modelId, byKey);
+  }
+  byKey.set(key, value);
+}
+
 /**
  * Load all capability/custom-model tables in one uninterrupted JS turn.
  * Callers must not yield between the bulk reads if they need a coherent view;
@@ -96,6 +122,10 @@ export function createModelCapabilityResolutionSnapshot(
     string,
     Map<string, readonly ReasoningEffortOverrideValue[]>
   >();
+  const booleanCapabilityOverrides = new Map<
+    string,
+    Map<string, Map<BooleanModelCapabilityOverrideKey, boolean>>
+  >();
   for (const entry of listModelCapabilityOverrides()) {
     if (entry.key === "max_output_tokens") {
       setNestedOverride(maxTokenOverrides, entry.provider, entry.modelId, entry.value);
@@ -108,6 +138,14 @@ export function createModelCapabilityResolutionSnapshot(
         reasoningEffortsOverrides.set(entry.provider, byModel);
       }
       byModel.set(entry.modelId, entry.value);
+    } else if (isBooleanKey(entry.key) && typeof entry.value === "boolean") {
+      setNestedBooleanOverride(
+        booleanCapabilityOverrides,
+        entry.provider,
+        entry.modelId,
+        entry.key,
+        entry.value
+      );
     }
   }
 
@@ -130,6 +168,7 @@ export function createModelCapabilityResolutionSnapshot(
     maxTokenOverrides,
     maxInputTokenOverrides,
     reasoningEffortsOverrides,
+    booleanCapabilityOverrides,
     contextOverrides,
     contextOverrideSources,
     customVisionOverrides: buildCustomModelVisionOverrides(customModelsByProvider),

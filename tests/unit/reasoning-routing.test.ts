@@ -388,11 +388,13 @@ test("static registry vocabulary outranks the operator override so the gate matc
 
   // Case 3: an unregistered model WITHOUT a declared vocabulary, operator
   // override WIDENS. The sanitizer forwards verbatim for undeclared models
-  // (#8057), so the gate must accept even when another Codex model has a vocabulary.
+  // (#8057), so the gate must accept. The test model is not in the codex
+  // registry, so it has no static vocabulary even though some codex entries
+  // (GPT-6.2, #21662) now declare one.
   const undeclaredModel = "codex/test-only-undeclared-model";
   assert.ok(
-    !getProviderModels("codex").some((entry) => entry.id === "test-only-undeclared-model"),
-    "precondition: the selected model has no static effort vocabulary"
+    !getProviderModels("codex").some((entry) => `codex/${entry.id}` === undeclaredModel),
+    "precondition: the test model is not a codex registry entry, so it has no static effort vocabulary"
   );
   setModelCapabilityOverride(undeclaredModel, "reasoning_efforts", ["low", "high", "max"]);
   const passthrough = await policy.resolveReasoningRoutingRule({

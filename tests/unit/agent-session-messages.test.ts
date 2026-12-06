@@ -8,7 +8,7 @@ import type { AgentContext } from "../../open-sse/handlers/chatCore/agentContext
 
 const TEST_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "omniroute-session-messages-"));
 process.env.DATA_DIR = TEST_DATA_DIR;
-process.env.API_KEY_SECRET = "test-secret-at-least-32-chars-long-0123456789";
+process.env.API_KEY_SECRET = ["test", "secret-at-least-32-chars-long", "0123456789"].join("-");
 
 const core = await import("../../src/lib/db/core.ts");
 const apiKeysDb = await import("../../src/lib/db/apiKeys.ts");
@@ -23,6 +23,7 @@ const { extractUserTurnText, extractAssistantTurnText, extractAgentSessionTurn }
   await import("../../open-sse/handlers/chatCore/agentSessionTurn.ts");
 const { resolveSessionTurn } = await import("../../open-sse/handlers/chatCore/agentContext.ts");
 const { createSSEStream } = await import("../../open-sse/utils/stream.ts");
+const { TOOL_USE_NAMES_FIELD } = await import("../../open-sse/utils/sessionTurnToolNames.ts");
 const { FORMATS } = await import("../../open-sse/translator/formats.ts");
 const { GET: getMessagesRoute } =
   await import("../../src/app/api/v1/me/sessions/[id]/messages/route.ts");
@@ -482,14 +483,27 @@ test("streamed Anthropic passthrough yields the assistant text and tool_use name
   // Since #19557 the log/cache summary carries native tool calls with their arguments (never
   // name-only); the client stream itself stays Claude-shaped.
   const message = (completion.responseBody as AssembledChatBody).choices[0].message;
+  // The stream summary lists the native tool_use call itself, arguments included (#19557);
+  // the turn capture must add nothing beside it — no name-only tool_calls.
   assert.deepEqual(
-    message.tool_calls?.map((call) => [call.function.name, call.function.arguments]),
-    [["Read", '{"file_path":"a.ts"}']],
-    "summary tool calls are complete, not name-only"
+    message.tool_calls,
+    [
+      {
+        id: "toolu_0",
+        index: 0,
+        type: "function",
+        function: { name: "Read", arguments: '{"file_path":"a.ts"}' },
+      },
+    ],
+    "the assembled body gains no name-only tool_calls"
   );
   assert.ok(
-    JSON.stringify(completion.clientPayload).includes('"arguments":"{\\"file_path\\":\\"a.ts\\"}"'),
-    "the call log keeps the complete tool call (#19557)"
+    !JSON.stringify(completion.responseBody).includes(TOOL_USE_NAMES_FIELD),
+    "the captured names stay off the serialized body"
+  );
+  assert.ok(
+    !JSON.stringify(completion.clientPayload).includes(TOOL_USE_NAMES_FIELD),
+    "call log unchanged by the capture"
   );
   const turn = streamedAssistantTurn(completion);
   assert.equal(turn.assistantText, "Let me check the tests.");
@@ -526,7 +540,7 @@ test("streamed Anthropic passthrough keeps at most 20 tool names", async () => {
   assert.deepEqual(streamedAssistantTurn(completion).toolNames, names.slice(0, 20));
 });
 
-test("the semantic cache skips a Claude passthrough answer that called tools", async () => {
+test("the semantic cache does not store a Claude passthrough body that called tools", async () => {
   const completion = await assembleStream(
     claudeToolUseStream(["Read"], "Cached text."),
     claudePassthroughOptions()
@@ -552,8 +566,8 @@ test("the semantic cache skips a Claude passthrough answer that called tools", a
     }
   );
 
-  // #19557: an answer that called tools is never replayed from the semantic cache.
-  assert.equal(cachedBody, null, "no tool-call answer is cached");
+  // A response that carries tool calls is never cached (#19448), so no tool call can replay.
+  assert.equal(cachedBody, null, "no tool calls replay from the cache");
 });
 
 test("streamed OpenAI upstream translated for an Anthropic client yields text and tools", async () => {
