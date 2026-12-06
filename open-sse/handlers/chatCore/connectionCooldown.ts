@@ -6,10 +6,6 @@ export async function canApplyConnectionCooldown(): Promise<boolean> {
   return !(await shouldIsolateProbeFailures());
 }
 
-export async function canApplyConnectionCooldown(): Promise<boolean> {
-  return !(await shouldIsolateProbeFailures());
-}
-
 /**
  * chatCore leaf for the non-terminal "exclude this connection for a while"
  * outcomes (GEO_BLOCKED, GCP_PROJECT_REQUIRED): record the error on the
