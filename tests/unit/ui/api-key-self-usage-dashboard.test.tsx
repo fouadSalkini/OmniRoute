@@ -166,7 +166,12 @@ describe("API key access editor", () => {
     render(<ApiKeyAccessEditorClient apiKeyId="key-1" />);
 
     // The settings sit on the General tab, inside the self-service visibility card.
-    const card = (await screen.findByText("Self-Service Visibility")).closest("div.rounded-lg");
+    // Walk up to the panel that also holds the rate-limit select: the card's markup is the kit's.
+    let card: HTMLElement | null = (await screen.findByText("Self-Service Visibility"))
+      .parentElement;
+    while (card && !within(card).queryByLabelText("Anthropic rate-limit headers")) {
+      card = card.parentElement;
+    }
     expect(card).toBeTruthy();
     fireEvent.click(await within(card as HTMLElement).findByRole("checkbox", { name: /codex/ }));
     fireEvent.change(within(card as HTMLElement).getByLabelText("Anthropic rate-limit headers"), {
