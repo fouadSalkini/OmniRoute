@@ -47,6 +47,16 @@ import type { ModelCapabilityResolutionSnapshot } from "@/lib/modelCapabilityRes
 import { resolveAudioCapability, resolveVideoCapability } from "@/lib/modelCapabilityModalities";
 import { resolveAdvertisedModalities } from "@/lib/claudeDocumentPdf";
 import {
+  getContextOverrideSource,
+  getDiscoveryProtectedContextWindow,
+} from "@/lib/modelContextOverridePolicy";
+import {
+  heuristicMaxTokens,
+  heuristicReasoning,
+  heuristicToolCalling,
+} from "@/lib/modelCapabilityHeuristics";
+export { isNonChatCatalogSurface } from "@/lib/modelCapabilityHeuristics";
+import {
   describeLimitSources,
   pickContextWindow,
   pickMaxInputTokens,
@@ -110,79 +120,6 @@ import {
   getLearnedThinkingCap,
   GEMINI_FALLBACK_THINKING_CAP,
 } from "@omniroute/open-sse/services/learnedThinkingCaps.ts";
-
-const TOOL_CALLING_UNSUPPORTED_PATTERNS: string[] = [
-  // Specialty / non-chat surfaces must never inherit optimistic tool defaults (#8016)
-  "whisper",
-  "tts-1",
-  "gpt-4o-mini-tts",
-  "omni-moderation",
-  "moderation",
-  "eleven_multilingual",
-  "eleven_turbo",
-  "seedance",
-  "/veo",
-  "veo-",
-  "rerank",
-  "embedding",
-  "dall-e",
-  "flux-",
-  "stable-diffusion",
-];
-const REASONING_UNSUPPORTED_PATTERNS = [
-  "antigravity/tab_",
-  // Specialty / non-chat surfaces (#8016)
-  "whisper",
-  "tts-1",
-  "gpt-4o-mini-tts",
-  "omni-moderation",
-  "moderation",
-  "eleven_multilingual",
-  "eleven_turbo",
-  "seedance",
-  "/veo",
-  "veo-",
-  "rerank",
-  "embedding",
-  "dall-e",
-  "flux-",
-  "stable-diffusion",
-  // Non-reasoning Llama chat ids (#3258) dropped from the Groq static catalog when Groq retired
-  // them for free/developer tiers — enterprise keys and live discovery can still reach them, and
-  // Groq returns HTTP 400 if reasoning_effort is forwarded.
-  "llama-3.3-70b-versatile",
-  "llama-4-scout-17b-16e-instruct",
-  // Groq Compound and Compound Mini (#12134), dropped from the catalog when Groq retired them
-  // on 2026-09-21 (#21020); matches both ids.
-  "groq/compound",
-];
-
-/** Catalog/API surface types that are not chat completions. */
-const NON_CHAT_SURFACE_TYPES = new Set([
-  "audio",
-  "video",
-  "image",
-  "moderation",
-  "rerank",
-  "embedding",
-  "music",
-]);
-
-export function isNonChatCatalogSurface(type: unknown): boolean {
-  return typeof type === "string" && NON_CHAT_SURFACE_TYPES.has(type);
-}
-
-const MAX_TOKENS_UNSUPPORTED_PATTERNS = [
-  "o1-preview",
-  "o1-mini",
-  "o1",
-  "o3-mini",
-  "o3",
-  "gpt-5.4",
-  "gpt-5.5",
-  "gpt-5.6",
-  "gpt-6",
-];
 
 type CapabilityInput =
   | string
@@ -389,37 +326,6 @@ function resolveCapabilityInput(input: CapabilityInput) {
     rawModel,
     lookupKey: rawModel || "",
   };
-}
-
-function heuristicToolCalling(modelStr: string): boolean {
-  const normalized = String(modelStr || "").toLowerCase();
-  if (!normalized) return false;
-  const blocked = TOOL_CALLING_UNSUPPORTED_PATTERNS.some((pattern) => {
-    if (normalized === pattern) return true;
-    if (normalized.endsWith(`/${pattern}`)) return true;
-    return normalized.includes(pattern);
-  });
-  return !blocked;
-}
-
-function heuristicReasoning(modelStr: string): boolean {
-  const normalized = String(modelStr || "").toLowerCase();
-  if (!normalized) return true;
-  const blocked = REASONING_UNSUPPORTED_PATTERNS.some(
-    (pattern) =>
-      normalized === pattern || normalized.endsWith(`/${pattern}`) || normalized.includes(pattern)
-  );
-  return !blocked;
-}
-
-function heuristicMaxTokens(modelStr: string): boolean {
-  const normalized = String(modelStr || "").toLowerCase();
-  if (!normalized) return true;
-  const blocked = MAX_TOKENS_UNSUPPORTED_PATTERNS.some(
-    (pattern) =>
-      normalized === pattern || normalized.endsWith(`/${pattern}`) || normalized.includes(pattern)
-  );
-  return !blocked;
 }
 
 /** Last path segment of a path-shaped model id (`cline-pass/kimi-k3` → `kimi-k3`). */
@@ -833,12 +739,25 @@ function getContextOverride(
  *
  * `snapshot` is the #9147 build-local bulk load; when supplied the on-demand
  * SQLite read is skipped and the preloaded nested map is used instead.
+ *
+ * An `auto:discovery` override that is lower than an authoritative context window
+ * is ignored so that under-reported discovery limits do not falsely restrict combos.
  */
 export function getResolvedModelContextOverride(
   input: CapabilityInput,
   snapshot?: ModelCapabilityResolutionSnapshot | null
 ): number | null {
-  return getContextOverride(resolveCapabilityInput(input), snapshot);
+  const resolved = resolveCapabilityInput(input);
+  const override = getContextOverride(resolved, snapshot);
+  if (override === null) return null;
+  const authoritative = getDiscoveryProtectedContextWindow(resolved.model, resolved.rawModel);
+  if (authoritative !== null && override < authoritative) {
+    const source = getContextOverrideSource(resolved, snapshot);
+    if (source === "auto:discovery") {
+      return null;
+    }
+  }
+  return override;
 }
 
 /**
@@ -1191,9 +1110,21 @@ export function getResolvedModelCapabilities(
   // reflects the real *total* window and wins over every static/synced source.
   // It also replaces stale catalog/synced input hints. A separately configured
   // max_input_tokens override remains the operator's input-only ceiling.
-  const persistedContextWindow = usePersistedOverrides
+  // Exception: an `auto:discovery` override must NOT supersede an authoritative
+  // static/provider context window (Feature 5004 discovery can misread output limits
+  // or under-report). Only an explicit `manual` override can beat authoritative specs.
+  const rawPersistedContextWindow = usePersistedOverrides
     ? getContextOverride(resolved, snapshot)
     : null;
+  const persistedContextWindow = (() => {
+    if (rawPersistedContextWindow === null) return null;
+    if (getDiscoveryProtectedContextWindow(resolved.model, resolved.rawModel) === null) {
+      return rawPersistedContextWindow;
+    }
+    const source = getContextOverrideSource(resolved, snapshot);
+    if (source === "auto:discovery") return null;
+    return rawPersistedContextWindow;
+  })();
   // #20437: models.dev maps `openai` to both `openai` and `cx` (Codex), so a synced
   // public-API context window (e.g. 1,050,000 for gpt-6.1-sol) can exceed Codex's
   // actual OAuth window (872,000) in the provider registry. Do not let a larger
@@ -1427,9 +1358,19 @@ export function resolveInputTokenCapForGate(
 
   // 2. Combo rescue: an exact persisted context override supersedes the smaller
   //    catalog/client input hint (mirrors contextOverrideGate.evaluateContextLimit).
+  //    An `auto:discovery` override must not cap below an authoritative context window.
   if (isCombo) {
     const contextOverride = getContextOverride(resolved);
-    if (contextOverride !== null) return contextOverride;
+    if (contextOverride !== null) {
+      const authoritative = getDiscoveryProtectedContextWindow(resolved.model, resolved.rawModel);
+      if (authoritative === null || contextOverride >= authoritative) {
+        return contextOverride;
+      }
+      const source = getContextOverrideSource(resolved);
+      if (source === "manual") {
+        return contextOverride;
+      }
+    }
   }
 
   // 3. Canonical chain (already clamped to the total window by the resolver).

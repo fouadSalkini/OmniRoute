@@ -8,13 +8,13 @@ import {
   CODEX_CLI_RS_ORIGINATOR,
   DEFAULT_CODEX_CLIENT_VERSION,
   getCodexCliRsHeaders as buildCodexCliRsHeaders,
-} from "@/shared/constants/codexClient";
+} from "@/shared/constants/codexClient.ts";
 import { getCliVersionOverride, type CliVersionSource } from "./cliVersions.ts";
 
 export {
   DEFAULT_CODEX_CLIENT_VERSION,
   CODEX_CLI_RS_ORIGINATOR,
-} from "@/shared/constants/codexClient";
+} from "@/shared/constants/codexClient.ts";
 const CODEX_VERSION_METADATA_URL = "https://registry.npmjs.org/@openai%2Fcodex/latest";
 const CODEX_VERSION_RETRY_MS = 5 * 60 * 1000;
 const CODEX_VERSION_METADATA_MAX_BYTES = 64 * 1024;

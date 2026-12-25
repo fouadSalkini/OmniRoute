@@ -89,9 +89,10 @@ test("shouldStripAnthropicAccountHeaders: table-driven policy cases", () => {
       expectedStrip: false,
     },
     {
-      name: "mode unset (default forward) preserves legacy behavior -> forward even without scope",
+      // Deploy branch defaults to "auto" (fork commit 89806a152e); upstream PR defaults to "forward".
+      name: "mode unset (default auto) behaves like explicit auto -> forward when qualified",
       apiKeyInfo: {
-        scopes: [],
+        scopes: ["self:account-quota"],
         allowedConnections: ["conn-1"],
       },
       provider: "claude",

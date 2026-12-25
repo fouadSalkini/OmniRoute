@@ -386,7 +386,7 @@ test("static registry vocabulary outranks the operator override so the gate matc
     "a narrowed operator override is terminal and must not fall through to the Codex alias-set fallback"
   );
 
-  // Case 3: registry model WITHOUT any declared vocabulary, operator
+  // Case 3: an unregistered model WITHOUT a declared vocabulary, operator
   // override WIDENS. The sanitizer forwards verbatim for undeclared models
   // (#8057), so the gate must accept. The test model is not in the codex
   // registry, so it has no static vocabulary even though some codex entries

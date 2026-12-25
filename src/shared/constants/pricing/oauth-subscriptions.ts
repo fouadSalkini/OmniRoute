@@ -135,13 +135,15 @@ const GPT_6_SOL_CODEX_PRICING = {
   reasoning: 10.0,
   cache_creation: 2.5,
 };
-// GPT-6.1 Sol Standard: 50 / 2.5 / 250 credits per MTok (input / cached / output).
-// Keep GPT-6 Sol's 5-credit cached rate separate. Dollar equivalents below use
-// this table's existing 25 credits/USD convention, not included-plan usage.
-// https://learn.chatgpt.com/docs/pricing#token-rates (checked 2026-10-07)
+// GPT-6.1 Sol: 50 / 2.5 / 250 credits per MTok (input / cached / output).
+// Codex credit billing has no separate cache-write charge; estimate writes at input rate.
+// Deploy branch rate card (fork commit 0963f15f02); upstream spreads the GPT-6 Sol rates.
 const GPT_6_1_SOL_CODEX_PRICING = {
-  ...GPT_6_SOL_CODEX_PRICING,
+  input: 2.0,
+  output: 10.0,
   cached: 0.1,
+  reasoning: 10.0,
+  cache_creation: 2.0,
 };
 // GPT-6.1 Terra shares its API price with the Codex credit-equivalent rate:
 // 25 / 1.25 / 125 credits per MTok at 25 credits/USD.

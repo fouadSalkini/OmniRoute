@@ -5,6 +5,7 @@ import {
   setModelContextOverride,
   removeModelContextOverride,
 } from "./db/modelContextOverrides";
+import { getAuthoritativeContextWindow } from "../shared/constants/modelSpecs";
 import { invalidateDbCache } from "./db/readCache";
 import { MAX_TIMER_TIMEOUT_MS } from "@/shared/utils/runtimeTimeouts";
 
@@ -34,6 +35,7 @@ export interface ReconcileDeps {
   getExistingWindow?: (provider: string, modelId: string) => number | null;
   writeAuto: (provider: string, modelId: string, window: number) => void;
   removeOverride: (provider: string, modelId: string) => void;
+  isAuthoritative?: (provider: string, modelId: string) => boolean;
 }
 
 export interface ReconcileResult {
@@ -83,6 +85,14 @@ function reconcileOne(
   const existingSource = deps.getExistingSource(provider, modelId);
   if (existingSource === "manual") {
     result.skippedManual++;
+    return;
+  }
+
+  if (deps.isAuthoritative?.(provider, modelId)) {
+    if (existingSource === "auto:discovery") {
+      deps.removeOverride(provider, modelId);
+      result.removed++;
+    }
     return;
   }
 
@@ -214,6 +224,8 @@ export async function runContextWindowReconcile(
       removeOverride: (provider, modelId) => {
         if (removeModelContextOverride(provider, modelId, { invalidate: false })) changed = true;
       },
+      // Model-id entries only: hosted-provider windows may legitimately be discovered lower.
+      isAuthoritative: (_provider, modelId) => getAuthoritativeContextWindow(modelId) !== null,
     });
   } finally {
     if (changed) invalidateDbCache("model-capabilities");

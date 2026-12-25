@@ -5,6 +5,7 @@ import semver from "semver";
 import { getModelsByProviderId } from "../../open-sse/config/providerModels.ts";
 import { CODEX_NATIVE_UNPREFIXED_MODELS } from "../../open-sse/services/model.ts";
 import { CodexExecutor } from "../../open-sse/executors/codex.ts";
+import { withReasoningRuleContext } from "../../open-sse/utils/reasoningRuleContext.ts";
 import { getPricingForModel } from "../../src/shared/constants/pricing.ts";
 import { getCodexFastCostMultiplier } from "../../src/lib/usage/costCalculator.ts";
 import { DEFAULT_CODEX_CLIENT_VERSION } from "../../src/shared/constants/codexClient.ts";
@@ -110,6 +111,63 @@ test("Explicit max reasoning is not clamped to xhigh for GPT-6.1 Sol", () => {
   assert.equal(transform(MODEL, { reasoning: { effort: "ultra" } }).reasoning.effort, "max");
 });
 
+// Deploy branch keeps GPT-6.1 Sol on low (fork commit 593e2ededd); upstream uses medium.
+test("omitted GPT-6.1 Sol effort uses low on translated and native paths without changing other models", () => {
+  const executor = new CodexExecutor();
+  for (const native of [false, true]) {
+    for (const model of [MODEL, "gpt-6-sol", "gpt-6-astra", "gpt-5.5"]) {
+      const transformed = executor.transformRequest(
+        model,
+        { model, input: [], _nativeCodexPassthrough: native },
+        true,
+        { requestEndpointPath: "/responses", providerSpecificData: {} }
+      ) as TransformResult;
+      assert.equal(transformed.reasoning?.effort, model === MODEL ? "low" : "medium");
+    }
+  }
+});
+
+test("GPT-6.1 Sol fallback preserves connection, request, suffix and force-rule precedence", () => {
+  const executor = new CodexExecutor();
+  const cases = [
+    { model: MODEL, body: {}, expected: "high" },
+    { model: MODEL, body: { reasoning_effort: "xhigh" }, expected: "xhigh" },
+    {
+      model: MODEL,
+      body: { reasoning: { effort: "max" }, reasoning_effort: "xhigh" },
+      expected: "max",
+    },
+    { model: `${MODEL}-low`, body: { reasoning: { effort: "max" } }, expected: "low" },
+    {
+      model: `${MODEL}-low`,
+      body: { reasoning: { effort: "max" } },
+      force: true,
+      expected: "medium",
+    },
+  ];
+  for (const native of [false, true]) {
+    for (const scenario of cases) {
+      const credentials = {
+        requestEndpointPath: "/responses",
+        providerSpecificData: { requestDefaults: { reasoningEffort: "high" } },
+      };
+      const transformed = executor.transformRequest(
+        scenario.model,
+        { model: scenario.model, input: [], _nativeCodexPassthrough: native, ...scenario.body },
+        true,
+        scenario.force
+          ? withReasoningRuleContext(credentials, {
+              id: "force-sol",
+              effortMode: "force",
+              targetEffort: "medium",
+            })
+          : credentials
+      ) as TransformResult;
+      assert.equal(transformed.reasoning?.effort, scenario.expected);
+    }
+  }
+});
+
 test("Responses Lite keeps parallel tool calls for Sol ultra delegation", async () => {
   assert.equal((await runResponsesLiteRequest(`${MODEL}-ultra`)).parallel_tool_calls, true);
 });
@@ -126,7 +184,8 @@ test("VS Code reasoning metadata knows GPT-6.1 Sol efforts and defaults", () => 
   const model = { id: `cx/${MODEL}`, owned_by: "codex", capabilities: { reasoning: true } };
   const values = reasoningMetadata.getReasoningEffortValues(model);
   assert.deepEqual(values, ["low", "medium", "high", "xhigh", "max", "ultra"]);
-  assert.equal(reasoningMetadata.getDefaultReasoningEffort(model), "medium");
+  // Deploy branch keeps GPT-6.1 Sol on low (fork commit 593e2ededd); upstream uses medium.
+  assert.equal(reasoningMetadata.getDefaultReasoningEffort(model), "low");
 });
 
 test("Parenthesized Sol effort overrides keep the reasoning summary", () => {
@@ -139,6 +198,8 @@ test("Parenthesized Sol effort overrides keep the reasoning summary", () => {
   }
 });
 
+// Deploy branch keeps the fork's GPT-6.1 Sol rate card (fork commit 0963f15f02): cache writes
+// at the input rate and Fast at 2x purchased credits. Upstream uses 2.5 for both.
 test("GPT-6.1 Sol Codex pricing and existing Fast usage multiplier remain distinct", () => {
   const ids = [MODEL, ...EFFORTS.map((effort) => `${MODEL}-${effort}`)];
   for (const id of ids) {
@@ -148,9 +209,9 @@ test("GPT-6.1 Sol Codex pricing and existing Fast usage multiplier remain distin
     assert.equal(pricing.cached, 0.1, id);
     assert.equal(pricing.output, 10, id);
     assert.equal(pricing.reasoning, 10, id);
-    assert.equal(pricing.cache_creation, 2.5, id);
-    assert.equal(getCodexFastCostMultiplier("codex", id, "priority"), 2.5, id);
-    assert.equal(getCodexFastCostMultiplier("cx", id, "fast"), 2.5, id);
+    assert.equal(pricing.cache_creation, 2, id);
+    assert.equal(getCodexFastCostMultiplier("codex", id, "priority"), 2, id);
+    assert.equal(getCodexFastCostMultiplier("cx", id, "fast"), 2, id);
     assert.equal(getCodexFastCostMultiplier("codex", id, "default"), 1, id);
   }
 });

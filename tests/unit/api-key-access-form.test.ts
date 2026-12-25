@@ -11,6 +11,9 @@
  *   "All" -> ["combo/*", ...named combos], restrict keeps the list verbatim (even empty, #12267); connections
  *   filtered to UUIDs; throttle clamped to 0..300000 and floored; maxSessions floored;
  *   mergeApiKeyPermissionScopes keeps unknown scopes in stored order; USD strings -> number | null.
+ * - fork deploy branch: the modal also read readSelfServiceQuota(apiKey) (absent/non-array
+ *   providers -> null = all, trimmed + de-duplicated list otherwise; unknown header mode -> "auto")
+ *   and appended it last with `...selfServiceQuota` (sharedQuotaProviders, anthropicRateLimitHeaders).
  *
  * Bodies are compared with JSON.stringify so the key order (the wire bytes) must match too.
  * The later MCP/CCR controls extend the legacy form state and remain off without explicit grants.
@@ -193,6 +196,8 @@ const unrestrictedState: ApiKeyAccessFormState = {
   fiveHourUsageLimitUsd: "",
   chaosModeEnabled: false,
   forcedModel: "",
+  sharedQuotaProviders: null,
+  anthropicRateLimitHeaders: "auto",
 };
 
 test("initial state matches the legacy modal: unrestricted key (combo/* means all combos)", () => {
@@ -398,6 +403,31 @@ test("initial state: an empty connection list always opens in All mode", () => {
   assert.deepEqual(state.selectedConnections, []);
 });
 
+test("initial state reads the self-service quota settings like the fork modal", () => {
+  const base: ApiKeyAccessData = { id: "k", name: "k" };
+  const subset = createInitialFormState({
+    ...base,
+    sharedQuotaProviders: [" anthropic ", "codex", "anthropic", ""],
+    anthropicRateLimitHeaders: "strip",
+  });
+  assert.deepEqual(subset.sharedQuotaProviders, ["anthropic", "codex"]);
+  assert.equal(subset.anthropicRateLimitHeaders, "strip");
+
+  // [] = share none; it must not widen to null (= all reachable providers).
+  assert.deepEqual(
+    createInitialFormState({ ...base, sharedQuotaProviders: [] }).sharedQuotaProviders,
+    []
+  );
+
+  const legacy = createInitialFormState({
+    ...base,
+    sharedQuotaProviders: null,
+    anthropicRateLimitHeaders: "bogus",
+  } as unknown as ApiKeyAccessData);
+  assert.equal(legacy.sharedQuotaProviders, null);
+  assert.equal(legacy.anthropicRateLimitHeaders, "auto");
+});
+
 // ── PATCH bodies (literal) ─────────────────────────────────────────────────
 
 test("PATCH body matches the legacy handler: unrestricted key", () => {
@@ -435,6 +465,8 @@ test("PATCH body matches the legacy handler: unrestricted key", () => {
     fiveHourUsageLimitUsd: null,
     chaosModeEnabled: false,
     forcedModel: null,
+    sharedQuotaProviders: null,
+    anthropicRateLimitHeaders: "auto",
   });
 });
 
@@ -477,6 +509,8 @@ test("PATCH body matches the legacy handler: restricted models + combos", () => 
     fiveHourUsageLimitUsd: null,
     chaosModeEnabled: false,
     forcedModel: null,
+    sharedQuotaProviders: null,
+    anthropicRateLimitHeaders: "auto",
   });
 });
 
@@ -518,6 +552,8 @@ test("PATCH body matches the legacy handler: connections restricted", () => {
     fiveHourUsageLimitUsd: null,
     chaosModeEnabled: false,
     forcedModel: null,
+    sharedQuotaProviders: null,
+    anthropicRateLimitHeaders: "auto",
   });
 });
 
@@ -568,6 +604,8 @@ test("PATCH body matches the legacy handler: limits + schedule", () => {
     fiveHourUsageLimitUsd: 3,
     chaosModeEnabled: false,
     forcedModel: null,
+    sharedQuotaProviders: null,
+    anthropicRateLimitHeaders: "auto",
   });
 });
 
@@ -609,6 +647,8 @@ test("PATCH body matches the legacy handler: behaviour toggles", () => {
     fiveHourUsageLimitUsd: null,
     chaosModeEnabled: true,
     forcedModel: null,
+    sharedQuotaProviders: null,
+    anthropicRateLimitHeaders: "auto",
   });
 });
 
@@ -671,6 +711,8 @@ test("PATCH body matches the legacy handler after edits (sanitize, clamp, filter
     fiveHourUsageLimitUsd: null,
     chaosModeEnabled: false,
     forcedModel: null,
+    sharedQuotaProviders: null,
+    anthropicRateLimitHeaders: "auto",
   });
 });
 
@@ -683,6 +725,39 @@ test("PATCH body drops Claude Code family patterns once models are back to Allow
   assert.equal(actual.modelAccessMode, "all");
   assert.deepEqual(actual.allowedModels, []);
   assert.deepEqual(actual.blockedModels, ["legacy-model"]);
+});
+
+test("PATCH body carries the self-service quota settings last, like the fork modal", () => {
+  const key: ApiKeyAccessData = {
+    ...keyLimitsSchedule,
+    sharedQuotaProviders: ["anthropic"],
+    anthropicRateLimitHeaders: "forward",
+  };
+  const unchanged = buildApiKeyAccessPayload(createInitialFormState(key), key);
+  assert.deepEqual(Object.keys(unchanged).slice(-3), [
+    "forcedModel",
+    "sharedQuotaProviders",
+    "anthropicRateLimitHeaders",
+  ]);
+  assert.deepEqual(unchanged.sharedQuotaProviders, ["anthropic"]);
+  assert.equal(unchanged.anthropicRateLimitHeaders, "forward");
+
+  const edited = buildApiKeyAccessPayload(
+    {
+      ...createInitialFormState(key),
+      sharedQuotaProviders: ["anthropic", "codex"],
+      anthropicRateLimitHeaders: "strip",
+    },
+    key
+  );
+  assert.deepEqual(edited.sharedQuotaProviders, ["anthropic", "codex"]);
+  assert.equal(edited.anthropicRateLimitHeaders, "strip");
+
+  const none = buildApiKeyAccessPayload(
+    { ...createInitialFormState(key), sharedQuotaProviders: [] },
+    key
+  );
+  assert.deepEqual(none.sharedQuotaProviders, []);
 });
 
 // ── Validation → tab mapping ────────────────────────────────────────────────

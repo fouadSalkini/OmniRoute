@@ -121,6 +121,12 @@ function splitRequestedModel(
 }
 
 /**
+ * Built-in default when neither the connection nor a discovered catalog names one.
+ * Deploy branch keeps GPT-6.1 Sol on low (fork commit 593e2ededd); upstream uses medium.
+ */
+const LOW_DEFAULT_EFFORT_MODELS = new Set(["gpt-6.1-sol"]);
+
+/**
  * Effort used when the request carries none. OpenRouter-style `enabled: false` asks for
  * reasoning to be off: it wins over the connection default but loses to any per-request
  * effort selection.
@@ -129,11 +135,13 @@ function fallbackEffort(
   reasoning: RecordValue,
   metadata: RecordValue,
   connectionDefault: string | undefined,
-  allowDefaults: boolean
+  allowDefaults: boolean,
+  baseModel: string
 ): WireEffort | undefined {
   if (reasoning.enabled === false) return "none";
   if (!allowDefaults) return undefined;
-  return effort(connectionDefault) ?? effort(metadata.defaultThinkingEffort) ?? "medium";
+  const builtIn = LOW_DEFAULT_EFFORT_MODELS.has(baseModel) ? "low" : "medium";
+  return effort(connectionDefault) ?? effort(metadata.defaultThinkingEffort) ?? builtIn;
 }
 
 /**
@@ -177,7 +185,7 @@ function selectCodexReasoning(
     requested ??
     (isAstraSlug(split.baseModel)
       ? effort(connectionDefault)
-      : fallbackEffort(reasoning, metadata, connectionDefault, allowDefaults));
+      : fallbackEffort(reasoning, metadata, connectionDefault, allowDefaults, split.baseModel));
   if (selected === undefined || selected === null) return;
   // New catalog values pass through verbatim, including upstream validation errors.
   // Only the old built-in Ultra aliases retain their historical Max wire mapping.

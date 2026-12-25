@@ -31,6 +31,7 @@ import ModelsTab, { type Model, type ProviderGroup } from "./tabs/ModelsTab";
 import CombosTab, { type ComboOption } from "./tabs/CombosTab";
 import ConnectionsTab from "./tabs/ConnectionsTab";
 import LimitsTab from "./tabs/LimitsTab";
+import AccessTokenLimitsEditor from "./AccessTokenLimitsEditor";
 import BehaviourTab from "./tabs/BehaviourTab";
 
 const TABS: Array<{ id: AccessEditorTab; icon: string; labelKey: string }> = [
@@ -115,6 +116,7 @@ function useAccessFormContext({
     setSearchModel,
     allCombos,
     allConnections,
+    allModels,
     navigationConfirmDialog,
   };
 }
@@ -306,11 +308,12 @@ function useSaveAccessKey({
 
 type AccessFormContext = ReturnType<typeof useAccessFormContext>;
 function AccessGeneralPanelPanelContent({ context }: { context: AccessFormContext }) {
-  const { apiKey, form } = context;
+  const { apiKey, form, allConnections } = context;
   return (
     <GeneralTab
       apiKey={apiKey}
       formState={form.formState}
+      allConnections={allConnections}
       setName={form.setName}
       setIsActive={form.setIsActive}
       setIsBanned={form.setIsBanned}
@@ -319,6 +322,7 @@ function AccessGeneralPanelPanelContent({ context }: { context: AccessFormContex
       setMcpPermission={form.setMcpPermission}
       setSelfUsageEnabled={form.setSelfUsageEnabled}
       setSelfAccountQuotaEnabled={form.setSelfAccountQuotaEnabled}
+      setSelfServiceQuota={form.setSelfServiceQuota}
       setAllowAllEndpoints={form.setAllowAllEndpoints}
       toggleEndpoint={form.toggleEndpoint}
       nameError={form.tabErrors.general[0]}
@@ -391,27 +395,33 @@ function AccessConnectionsPanelPanelContent({ context }: { context: AccessFormCo
 }
 
 function AccessLimitsPanelPanelContent({ context }: { context: AccessFormContext }) {
-  const { apiKey, form } = context;
+  const { apiKey, form, allModels } = context;
   return (
-    <LimitsTab
-      keyId={apiKey.id}
-      formState={form.formState}
-      setMaxSessions={form.setMaxSessions}
-      setThrottleDelayMs={form.setThrottleDelayMs}
-      addRateLimit={form.addRateLimit}
-      removeRateLimit={form.removeRateLimit}
-      updateRateLimit={form.updateRateLimit}
-      setScheduleEnabled={form.setScheduleEnabled}
-      setScheduleFrom={form.setScheduleFrom}
-      setScheduleUntil={form.setScheduleUntil}
-      setScheduleDays={form.setScheduleDays}
-      setScheduleTz={form.setScheduleTz}
-      setUsageLimitEnabled={form.setUsageLimitEnabled}
-      setDailyUsageLimitUsd={form.setDailyUsageLimitUsd}
-      setWeeklyUsageLimitUsd={form.setWeeklyUsageLimitUsd}
-      setFiveHourUsageLimitUsd={form.setFiveHourUsageLimitUsd}
-      errors={form.tabErrors.limits}
-    />
+    <>
+      <AccessTokenLimitsEditor
+        keyId={apiKey.id}
+        providers={Array.from(new Set(allModels.map((model) => model.owned_by).filter(Boolean)))}
+      />
+      <LimitsTab
+        keyId={apiKey.id}
+        formState={form.formState}
+        setMaxSessions={form.setMaxSessions}
+        setThrottleDelayMs={form.setThrottleDelayMs}
+        addRateLimit={form.addRateLimit}
+        removeRateLimit={form.removeRateLimit}
+        updateRateLimit={form.updateRateLimit}
+        setScheduleEnabled={form.setScheduleEnabled}
+        setScheduleFrom={form.setScheduleFrom}
+        setScheduleUntil={form.setScheduleUntil}
+        setScheduleDays={form.setScheduleDays}
+        setScheduleTz={form.setScheduleTz}
+        setUsageLimitEnabled={form.setUsageLimitEnabled}
+        setDailyUsageLimitUsd={form.setDailyUsageLimitUsd}
+        setWeeklyUsageLimitUsd={form.setWeeklyUsageLimitUsd}
+        setFiveHourUsageLimitUsd={form.setFiveHourUsageLimitUsd}
+        errors={form.tabErrors.limits}
+      />
+    </>
   );
 }
 

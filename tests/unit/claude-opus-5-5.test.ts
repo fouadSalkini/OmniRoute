@@ -67,13 +67,11 @@ test("Claude Opus 5.5 is registered only on verified launch surfaces", () => {
   );
 });
 
-test("Claude Code CLI keeps Opus 5 as the cc/ Opus default until live catalogs refresh", () => {
-  // Given a claude connection synced before the launch, whose live catalog lacks Opus 5.5 (#14612)
-  // When the Claude Code CLI defaults are derived from the registry
+test("Claude Code CLI uses Opus 5.5 as the cc/ Opus default", () => {
+  // Deploy branch keeps Opus 5.5 as the cc/ Opus default (fork commit 3af8cf7f6e);
+  // upstream keeps Opus 5 until stale live catalogs refresh (#14612).
   const { opus } = getClaudeCodeDefaultModels();
-
-  // Then ANTHROPIC_DEFAULT_OPUS_MODEL keeps pointing at a model that catalog still accepts
-  assert.equal(opus, "claude-opus-5");
+  assert.equal(opus, MODEL_ID);
 });
 
 test("Claude Opus 5.5 has native 1M context and always-on adaptive thinking", () => {

@@ -74,6 +74,9 @@ test("guardrails barrel (src/lib/guardrails/index.ts) exports exactly this surfa
     "detectWithPatterns",
     "evaluatePromptInjection",
     "guardrailRegistry",
+    // Shared redaction switches, also used to redact stored session turns (#14864).
+    "isCredentialRedactionEnabled",
+    "isRequestPiiMaskingEnabled",
     "normalizePatternEntry",
     "redactCredentials",
     "refusesPiiResponses",

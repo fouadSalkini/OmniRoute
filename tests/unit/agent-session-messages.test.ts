@@ -480,6 +480,8 @@ test("streamed Anthropic passthrough yields the assistant text and tool_use name
   const chunks = claudeToolUseStream(["Read"], "Let me check the tests.");
   const completion = await assembleStream(chunks, claudePassthroughOptions());
 
+  // Since #19557 the log/cache summary carries native tool calls with their arguments (never
+  // name-only); the client stream itself stays Claude-shaped.
   const message = (completion.responseBody as AssembledChatBody).choices[0].message;
   // The stream summary lists the native tool_use call itself, arguments included (#19557);
   // the turn capture must add nothing beside it — no name-only tool_calls.

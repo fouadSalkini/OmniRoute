@@ -674,9 +674,10 @@ test("onSignatureFailure records the first failed body when recovery dispatch th
     send: async () => {
       sends += 1;
       if (sends === 1) {
-        return makeAttempt({ error: { message: "Invalid `signature` in `thinking` block" } }, 400, {
-          transformedBody: firstBody,
-        });
+        // Deploy branch only strips the latest assistant turn when the error names its index
+        // (fork commit 8b544722a5), so the rejection targets messages.0 to force the retry.
+        const message = "messages.0.content.0: Invalid `signature` in `thinking` block";
+        return makeAttempt({ error: { message } }, 400, { transformedBody: firstBody });
       }
       throw new Error("recovery transport failed");
     },

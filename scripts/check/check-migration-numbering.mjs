@@ -189,6 +189,10 @@ export function classifyDirectoryEntries(entries) {
  *   timestampCount: number,
  * }}
  */
+// Deploy fork: 9000-9999 holds prod-only copies of unmerged upstream PR migrations. They keep
+// their 4-digit names so the nodes' ledger rows stay valid; the gate does not judge them.
+const FORK_RESERVED_MIGRATION = /^9\d{3}_[a-z0-9_]+\.sql$/;
+
 export function findMigrationAnomalies(filenames, knownDuplicates, knownGaps, options = {}) {
   const dups = knownDuplicates || new Set();
   const gapsAllow = knownGaps || new Set();
@@ -204,6 +208,7 @@ export function findMigrationAnomalies(filenames, knownDuplicates, knownGaps, op
   let timestampCount = 0;
 
   for (const filename of filenames) {
+    if (FORK_RESERVED_MIGRATION.test(filename)) continue;
     const parsed = classifyMigrationFilename(filename, classifyOptions);
     if (parsed.kind === "invalid") {
       badNames.push(filename);
@@ -232,7 +237,11 @@ export function findMigrationAnomalies(filenames, knownDuplicates, knownGaps, op
 
   // Gaps: buracos na faixa ANTIGA min..max que não estão na allowlist. Migrations por data
   // não entram aqui (o carimbo não é sequencial).
-  const versions = [...legacyVersions].map((v) => parseInt(v, 10)).sort((a, b) => a - b);
+  // Deploy fork: 9000+ is the reserved prod-only range (unmerged PR migrations), never a gap source.
+  const versions = [...legacyVersions]
+    .map((v) => parseInt(v, 10))
+    .filter((v) => v < 9000)
+    .sort((a, b) => a - b);
   const gaps = [];
   const missingLegacyTop = [];
   const missingLegacyBottom = [];

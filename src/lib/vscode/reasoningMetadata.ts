@@ -194,8 +194,9 @@ function getCodexGpt56DefaultReasoningEffort(model: VscodeCatalogModel) {
     /^gpt-(?:5\.6-(sol|terra|luna)|6(?:\.1)?-(astra|sol|terra|luna))(?:-(?:none|low|medium|high|xhigh|max|ultra))?$/
   );
   if (!match) return undefined;
-  // The live catalog defaults GPT-5.6 Sol to low and every other model here to medium.
-  return match[1] === "sol" ? "low" : "medium";
+  // GPT-5.6 Sol and GPT-6.1 Sol default to low; the other models default to medium.
+  // Deploy branch keeps GPT-6.1 Sol on low (fork commit 593e2ededd); upstream uses medium.
+  return match[1] === "sol" || match[2] === "sol" ? "low" : "medium";
 }
 
 export function getDefaultReasoningEffort(model: VscodeCatalogModel, supportedValues?: string[]) {

@@ -11,6 +11,12 @@ import Input from "@/shared/components/Input";
 import { ENDPOINT_CATEGORIES } from "@/shared/constants/endpointCategories";
 import { toLocalDateTimeInputValue } from "@/app/(dashboard)/dashboard/api-manager/apiManagerPageUtils";
 import RoutingEntryLink from "@/shared/components/routing/RoutingEntryLink";
+import type { ProviderConnection } from "@/app/(dashboard)/dashboard/api-manager/components/ProviderConnectionPermissionList";
+import { SelfServiceQuotaSettings } from "@/app/(dashboard)/dashboard/api-manager/components/SelfServiceQuotaSettings";
+import {
+  quotaProviderOptions,
+  type SelfServiceQuota,
+} from "@/app/(dashboard)/dashboard/api-manager/selfServiceQuota";
 import { KEY_EXPIRY_PRESET_DAYS, endOfLocalDayAfterDays } from "@/shared/utils/keyExpiry";
 import {
   MAX_KEY_NAME_LENGTH,
@@ -25,6 +31,8 @@ import McpPermissionControls, {
 interface GeneralTabProps {
   apiKey: ApiKeyAccessData;
   formState: ApiKeyAccessFormState;
+  /** Every provider connection; the shared-quota picker lists the ones this key can reach. */
+  allConnections: ProviderConnection[];
   setName: (name: string) => void;
   setIsActive: (isActive: boolean) => void;
   setIsBanned: (isBanned: boolean) => void;
@@ -33,6 +41,7 @@ interface GeneralTabProps {
   setMcpPermission: (field: keyof McpPermissionState, enabled: boolean) => void;
   setSelfUsageEnabled: (enabled: boolean) => void;
   setSelfAccountQuotaEnabled: (enabled: boolean) => void;
+  setSelfServiceQuota: (next: SelfServiceQuota) => void;
   setAllowAllEndpoints: (allowAll: boolean) => void;
   toggleEndpoint: (id: string) => void;
   /** Shown on the name input itself. */
@@ -219,9 +228,13 @@ function ManagementAccessToggle({
 
 function SelfServiceVisibility({
   formState,
+  allConnections,
   setSelfUsageEnabled,
   setSelfAccountQuotaEnabled,
-}: GeneralSectionProps<"setSelfUsageEnabled" | "setSelfAccountQuotaEnabled">) {
+  setSelfServiceQuota,
+}: GeneralSectionProps<
+  "allConnections" | "setSelfUsageEnabled" | "setSelfAccountQuotaEnabled" | "setSelfServiceQuota"
+>) {
   const t = useTranslations("apiManager");
 
   return (
@@ -260,6 +273,19 @@ function SelfServiceVisibility({
           ariaLabel={t("sharedAccountQuotaVisibility")}
         />
       </div>
+
+      <SelfServiceQuotaSettings
+        value={{
+          sharedQuotaProviders: formState.sharedQuotaProviders,
+          anthropicRateLimitHeaders: formState.anthropicRateLimitHeaders,
+        }}
+        onChange={setSelfServiceQuota}
+        showProviderPicker={formState.selfAccountQuotaEnabled}
+        providerOptions={quotaProviderOptions(
+          allConnections,
+          formState.allowAllConnections ? null : formState.selectedConnections
+        )}
+      />
     </Card.Section>
   );
 }
@@ -344,6 +370,7 @@ function AllowedEndpointsSection({
 export default function GeneralTab({
   apiKey,
   formState,
+  allConnections,
   setName,
   setIsActive,
   setIsBanned,
@@ -352,6 +379,7 @@ export default function GeneralTab({
   setMcpPermission,
   setSelfUsageEnabled,
   setSelfAccountQuotaEnabled,
+  setSelfServiceQuota,
   setAllowAllEndpoints,
   toggleEndpoint,
   nameError,
@@ -373,8 +401,10 @@ export default function GeneralTab({
       <McpPermissionControls state={formState} onChange={setMcpPermission} />
       <SelfServiceVisibility
         formState={formState}
+        allConnections={allConnections}
         setSelfUsageEnabled={setSelfUsageEnabled}
         setSelfAccountQuotaEnabled={setSelfAccountQuotaEnabled}
+        setSelfServiceQuota={setSelfServiceQuota}
       />
       <AllowedEndpointsSection
         formState={formState}
