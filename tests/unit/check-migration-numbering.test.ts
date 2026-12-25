@@ -218,7 +218,10 @@ const MIGRATIONS_DIR = path.resolve(
   process.env.OMNIROUTE_TEST_MIGRATIONS_SOURCE_DIR ||
     path.resolve(import.meta.dirname, "../../src/lib/db/migrations")
 );
-const realFilenames = () => fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql"));
+// Deploy branch: 9000-9999 holds prod-only copies of unmerged PR migrations; the gate skips them.
+const isForkReserved = (name: string) => /^9\d{3}_[a-z0-9_]+\.sql$/.test(name);
+const realFilenames = () =>
+  fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql") && !isForkReserved(f));
 const realTimestampedCount = () => realFilenames().filter((f) => /^\d{14}_/.test(f)).length;
 // The frozen top of the old series and the first number above it.
 const LEGACY_TOP = String(LEGACY_MIGRATION_MAX).padStart(3, "0");
@@ -503,7 +506,9 @@ test("gate main() end-to-end: accepts a new timestamp file, rejects bad names an
 // --- Every directory entry is checked (R3-4, R3-5) ----------------------------------------
 
 test("the real migrations dir holds only regular files with valid .sql names", () => {
-  const entries = fs.readdirSync(MIGRATIONS_DIR, { withFileTypes: true });
+  const entries = fs
+    .readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
+    .filter((entry) => !isForkReserved(entry.name));
   for (const entry of entries) {
     assert.ok(entry.isFile() && !entry.isSymbolicLink(), `${entry.name} is not a regular file`);
     assert.notEqual(classifyMigrationFilename(entry.name).kind, "invalid", entry.name);

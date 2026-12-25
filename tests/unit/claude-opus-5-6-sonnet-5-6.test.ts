@@ -350,10 +350,11 @@ test("the 5.6 models fall back to the previous model of their family", () => {
 
 // ── Defaults stay where they were ─────────────────────────────────────────────
 
+// Deploy branch keeps the cc/ Opus default on Opus 5.5 (fork commit 3af8cf7f6e); upstream: Opus 5.
 test("the default models did not change", () => {
   assert.deepEqual(getClaudeCodeDefaultModels(), {
     fable: "claude-fable-5-2",
-    opus: "claude-opus-5",
+    opus: "claude-opus-5-5",
     sonnet: "claude-sonnet-5",
     haiku: "claude-haiku-4-5-20251001",
   });
@@ -364,7 +365,7 @@ test("the default models did not change", () => {
     {
       model: "cc/claude-sonnet-5",
       fable: "cc/claude-fable-5-2",
-      opus: "cc/claude-opus-5",
+      opus: "cc/claude-opus-5-5",
       sonnet: "cc/claude-sonnet-5",
       haiku: "cc/claude-haiku-4-5-20251001",
     }
@@ -383,7 +384,7 @@ test("the default models did not change", () => {
   ]);
   assert.deepEqual(firsts("claude", "cc"), [
     "claude-fable-5-2",
-    "claude-opus-5",
+    "claude-opus-5-5",
     "claude-sonnet-5",
   ]);
   assert.deepEqual(firsts("bedrock", "bedrock"), [

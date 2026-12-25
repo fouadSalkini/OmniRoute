@@ -199,7 +199,7 @@ test("Parenthesized Sol effort overrides keep the reasoning summary", () => {
 });
 
 // Deploy branch keeps the fork's GPT-6.1 Sol rate card (fork commit 0963f15f02): cache writes
-// at the input rate and Fast at 2x purchased credits. Upstream uses 2.5 for both.
+// at the input rate; upstream uses 2.5. Fast follows upstream's 2.5x credit multiplier.
 test("GPT-6.1 Sol Codex pricing and existing Fast usage multiplier remain distinct", () => {
   const ids = [MODEL, ...EFFORTS.map((effort) => `${MODEL}-${effort}`)];
   for (const id of ids) {
@@ -210,8 +210,8 @@ test("GPT-6.1 Sol Codex pricing and existing Fast usage multiplier remain distin
     assert.equal(pricing.output, 10, id);
     assert.equal(pricing.reasoning, 10, id);
     assert.equal(pricing.cache_creation, 2, id);
-    assert.equal(getCodexFastCostMultiplier("codex", id, "priority"), 2, id);
-    assert.equal(getCodexFastCostMultiplier("cx", id, "fast"), 2, id);
+    assert.equal(getCodexFastCostMultiplier("codex", id, "priority"), 2.5, id);
+    assert.equal(getCodexFastCostMultiplier("cx", id, "fast"), 2.5, id);
     assert.equal(getCodexFastCostMultiplier("codex", id, "default"), 1, id);
   }
 });

@@ -196,7 +196,7 @@ function getCodexGpt56DefaultReasoningEffort(model: VscodeCatalogModel) {
   if (!match) return undefined;
   // GPT-5.6 Sol and GPT-6.1 Sol default to low; the other models default to medium.
   // Deploy branch keeps GPT-6.1 Sol on low (fork commit 593e2ededd); upstream uses medium.
-  return match[1] === "sol" || match[2] === "sol" ? "low" : "medium";
+  return match[1] === "sol" || providerModelId.startsWith("gpt-6.1-sol") ? "low" : "medium";
 }
 
 export function getDefaultReasoningEffort(model: VscodeCatalogModel, supportedValues?: string[]) {

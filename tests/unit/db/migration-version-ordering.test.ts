@@ -207,10 +207,13 @@ test("files sharing a version slot keep the previous file-name order", () => {
   );
 });
 
+// Deploy branch: 9000-9999 holds prod-only copies of unmerged PR migrations, outside both formats.
+const isForkReserved = (file: string) => /^9\d{3}_/.test(file);
+
 test("the real migrations directory keeps its legacy text order, timestamps after it", () => {
   const migrationFiles = fs
     .readdirSync(REAL_MIGRATIONS_DIR)
-    .filter((file) => file.endsWith(".sql"))
+    .filter((file) => file.endsWith(".sql") && !isForkReserved(file))
     .sort()
     .filter((file) => /^(\d+)_(.+)\.sql$/.test(file));
   const legacyTextOrder = migrationFiles.filter((file) => /^\d{3}_/.test(file));
@@ -243,7 +246,7 @@ test("the real migrations directory keeps its legacy text order, timestamps afte
 test("the legacy set is exactly three digits, so numeric order equals text order", () => {
   const legacy = fs
     .readdirSync(REAL_MIGRATIONS_DIR)
-    .filter((file) => file.endsWith(".sql"))
+    .filter((file) => file.endsWith(".sql") && !isForkReserved(file))
     .map((file) => /^(\d+)_/.exec(file)?.[1])
     .filter((prefix): prefix is string => prefix !== undefined && prefix.length < 14);
   for (const prefix of legacy) {

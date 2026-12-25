@@ -64,7 +64,10 @@ function mkTempDir(prefix: string): string {
 }
 
 const CORE_DIR = mkTempDir("mig-ts-core-");
-const REAL_FILES = fs.readdirSync(REAL_MIGRATIONS_DIR).filter((file) => file.endsWith(".sql"));
+// Deploy branch: 9000-9999 holds prod-only copies of unmerged PR migrations, outside both formats.
+const REAL_FILES = fs
+  .readdirSync(REAL_MIGRATIONS_DIR)
+  .filter((file) => file.endsWith(".sql") && !/^9\d{3}_/.test(file));
 for (const file of REAL_FILES) {
   fs.copyFileSync(path.join(REAL_MIGRATIONS_DIR, file), path.join(CORE_DIR, file));
 }
