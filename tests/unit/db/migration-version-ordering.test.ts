@@ -229,7 +229,10 @@ test("the real migrations directory keeps its legacy text order, timestamps afte
     "every migration prefix is either three digits (legacy) or fourteen (timestamp)"
   );
 
-  const runnerOrder = runner.getMigrationFiles().map((file) => path.basename(file.path));
+  const runnerOrder = runner
+    .getMigrationFiles()
+    .map((file) => path.basename(file.path))
+    .filter((file) => !isForkReserved(file));
   assert.deepEqual(
     runnerOrder.filter((file) => /^\d{3}_/.test(file)),
     legacyTextOrder,
